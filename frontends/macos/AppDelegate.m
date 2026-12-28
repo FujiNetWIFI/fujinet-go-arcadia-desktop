@@ -63,7 +63,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 @property (nonatomic, weak) ArcAppDelegate *owner;
 @end
 
-@interface ArcAppDelegate () <ArcSettingsDelegate>
+@interface ArcAppDelegate ()
 - (void)runSysaction:(int)sa;
 - (void)loadMediaPaths:(NSArray<NSString *> *)paths;
 - (BOOL)handleAppKey:(uint32_t)keysym;
@@ -145,6 +145,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     NSArray<UTType *> *_panelTypes;
 
     ArcSettingsWindow *_settings;
+    BOOL _terminating;
     ArcControllersWindow *_controllers;
 
     NSWindow *_logWindow;
@@ -408,6 +409,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 - (void)applicationWillTerminate:(NSNotification *)note
 {
     (void)note;
+    _terminating = YES;
     /* Close the windows while the session is alive: AppKit closes them after
      * this returns, and their resign-key / will-close handlers use it. */
     _window.delegate = nil;
@@ -736,7 +738,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     arcsession_set_int(_session, "aspect", aspect);
     [_display setTvAspect:aspect == 0];
     [_aspectItem setState:(aspect == 0 ? NSControlStateValueOn : NSControlStateValueOff)];
-    [_settings syncDisplay];
+    [_settings refreshDisplay];
 }
 
 - (void)setSmooth:(BOOL)on
@@ -744,7 +746,7 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
     arcsession_set_int(_session, "smooth", on ? 1 : 0);
     [_display setSmooth:on];
     [_smoothItem setState:(on ? NSControlStateValueOn : NSControlStateValueOff)];
-    [_settings syncDisplay];
+    [_settings refreshDisplay];
 }
 
 - (void)toggleAspect:(id)sender
@@ -764,18 +766,32 @@ static NSArray<UTType *> *typesForExtensions(NSArray<NSString *> *exts)
 - (void)showSettings:(id)sender
 {
     (void)sender;
-    if (!_settings) _settings = [[ArcSettingsWindow alloc] initWithSession:_session delegate:self];
+    if (!_settings) {
+        __weak ArcAppDelegate *weakSelf = self;
+        _settings = [[ArcSettingsWindow alloc] initWithSession:_session];
+        _settings.onDisplay = ^{ [weakSelf settingsPicture]; };
+        _settings.onInput = ^{ [weakSelf refreshControllers]; };
+        _settings.onWebUI = ^{ [weakSelf openWebUI:nil]; };
+        _settings.onRestart = ^{ [weakSelf settingsClosed:YES]; };
+        _settings.onClose = ^{ [weakSelf settingsClosed:NO]; };
+    }
     [_settings show];
 }
 
-- (void)settingsSetAspect:(int)aspect { [self setAspect:aspect]; }
-- (void)settingsSetSmooth:(BOOL)smooth { [self setSmooth:smooth]; }
-- (void)settingsOpenWebUI { [self openWebUI:nil]; }
+/* The picture was changed there: the display and the View menu follow. */
+- (void)settingsPicture
+{
+    [self setAspect:arcsession_get_int(_session, "aspect", 0)];
+    [self setSmooth:arcsession_get_int(_session, "smooth", 0) != 0];
+}
+
+- (void)refreshControllers { [_controllers refresh]; }
 
 /* A power cycle for the machine options, a full restart if a host option
  * changed: the session knows which. */
 - (void)settingsClosed:(BOOL)needsRestart
 {
+    if (_terminating) return;
     if (needsRestart) {
         if (arcsession_restart(_session) != 0)
             [self reportRefusal:[self lastError] title:@"Could not start"];

@@ -359,8 +359,8 @@ The settings are one file, shared by the GNOME and KDE apps on the computer.
 
 <!-- only: macos -->
 
-On a Mac this window is called **Settings** (in the app menu), and its
-pages are tabs.
+On a Mac this window is called **Settings** (in the app menu), and has a
+pane for each of Machine, Display, Audio, Input and FujiNet.
 
 <!-- end -->
 
